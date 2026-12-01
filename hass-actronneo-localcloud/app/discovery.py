@@ -10,6 +10,8 @@ import paho.mqtt.client as mqtt
 
 from config import DISCOVERY_PREFIX, TOPIC_PREFIX
 
+_NEO_ZONE_SLOTS = 8
+
 
 def _slug(value: Any) -> str:
     return re.sub(r"[^a-z0-9_]", "_", str(value or "").lower()).strip("_")
@@ -53,12 +55,17 @@ def _default_entity_id(component: str, object_id: str, payload: dict[str, Any]) 
     return f"{base}_{suffix}"
 
 
-def _publish(client: mqtt.Client, component: str, object_id: str, payload: dict[str, Any]) -> None:
+def _publish(
+    client: mqtt.Client, component: str, object_id: str, payload: dict[str, Any] | None
+) -> None:
+    topic = f"{DISCOVERY_PREFIX}/{component}/{object_id}/config"
+    if payload is None:
+        client.publish(topic, "", retain=True)
+        return
     payload = dict(payload)
     default_entity_id = _default_entity_id(component, object_id, payload)
     if default_entity_id:
         payload["default_entity_id"] = default_entity_id
-    topic = f"{DISCOVERY_PREFIX}/{component}/{object_id}/config"
     client.publish(topic, json.dumps(payload, separators=(",", ":"), allow_nan=False), retain=True)
 
 
@@ -385,6 +392,12 @@ def publish_discovery(client: mqtt.Client, serial: str, state: dict[str, Any]) -
             diagnostic=True,
         )
 
+    # Include empty controller slots so stale retained configs are cleared
+    # even after a zone is removed and the add-on restarts.
+    zone_slots = set(range(_NEO_ZONE_SLOTS))
+    zone_slots.update(int(zone["id"]) for zone in state["zones"])
+    switches_to_clear = zone_slots.copy()
+    batteries_to_clear = zone_slots
     for zone in state["zones"]:
         if not bool(zone.get("exists", False)):
             continue
@@ -435,7 +448,7 @@ def publish_discovery(client: mqtt.Client, serial: str, state: dict[str, Any]) -
                 zone_climate["temperature_state_topic"] = state_topic
                 zone_climate["temperature_state_template"] = (
                     f"{{{{ value_json.zones | selectattr('id','eq',{idx}) | "
-                    "map(attribute='target_temperature') | first }}}}"
+                    "map(attribute='target_temperature') | first }}"
                 )
 
             if has_temperature_control:
@@ -445,10 +458,31 @@ def publish_discovery(client: mqtt.Client, serial: str, state: dict[str, Any]) -
                 zone_climate["current_temperature_topic"] = state_topic
                 zone_climate["current_temperature_template"] = (
                     f"{{{{ value_json.zones | selectattr('id','eq',{idx}) | "
-                    "map(attribute='current_temperature') | first }}}}"
+                    "map(attribute='current_temperature') | first }}"
                 )
 
             _publish(client, "climate", f"actronneo_{serial}_zone_{idx}", zone_climate)
+
+        # A dedicated toggle lets zones be enabled/disabled directly from the
+        # device page while the unit mode is off, where the zone climate
+        # entities only display their off state.
+        if has_mode_control:
+            zone_enable = {
+                "name": f"{zone_name} Enabled",
+                "unique_id": f"actronneo_{serial}_zone_{idx}_enabled",
+                "device": device,
+                "availability_topic": availability,
+                "state_topic": state_topic,
+                "value_template": f"{{{{ 'ON' if value_json.zones | selectattr('id','eq',{idx}) | map(attribute='enabled') | first else 'OFF' }}}}",
+                "command_topic": f"{zone_base}/set/enabled",
+                "payload_on": "ON",
+                "payload_off": "OFF",
+                "state_on": "ON",
+                "state_off": "OFF",
+                "icon": "mdi:power",
+            }
+            _publish(client, "switch", f"actronneo_{serial}_zone_{idx}_enabled", zone_enable)
+            switches_to_clear.discard(idx)
 
         # NEO Connect only exposes adjustable airflow when the zone supports
         # airflow control and the controller does not report it locked.
@@ -498,3 +532,25 @@ def publish_discovery(client: mqtt.Client, serial: str, state: dict[str, Any]) -
                 "device_class": "humidity",
             }
             _publish(client, "sensor", f"actronneo_{serial}_zone_{idx}_humidity", humidity)
+
+        # Zones using a wireless NEO sensor report its remaining battery
+        # capacity, giving early warning when sensor batteries need replacing.
+        if zone.get("battery") is not None:
+            battery = {
+                "name": f"{zone_name} Battery",
+                "unique_id": f"actronneo_{serial}_zone_{idx}_battery",
+                "device": device,
+                "availability_topic": availability,
+                "state_topic": state_topic,
+                "value_template": f"{{{{ value_json.zones | selectattr('id','eq',{idx}) | map(attribute='battery') | first }}}}",
+                "unit_of_measurement": "%",
+                "device_class": "battery",
+                "entity_category": "diagnostic",
+            }
+            _publish(client, "sensor", f"actronneo_{serial}_zone_{idx}_battery", battery)
+            batteries_to_clear.discard(idx)
+
+    for idx in sorted(switches_to_clear):
+        _publish(client, "switch", f"actronneo_{serial}_zone_{idx}_enabled", None)
+    for idx in sorted(batteries_to_clear):
+        _publish(client, "sensor", f"actronneo_{serial}_zone_{idx}_battery", None)

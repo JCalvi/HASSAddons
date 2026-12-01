@@ -1,3 +1,12 @@
+## 1.4.2
+
+- Fix current and target temperatures on Home Assistant zone climate entities by correcting the MQTT discovery templates.
+- Add per-zone enable switches for eligible zones, including while the system is off. Reject invalid switch payloads and preserve the other zone settings.
+- Add diagnostic battery percentage sensors for wireless zone peripherals that report battery capacity.
+- Clear retained MQTT discovery for zone enable switches and battery sensors when their zones or peripherals no longer qualify.
+
+Thanks to [@arandall](https://github.com/arandall) for [PR #54](https://github.com/JCalvi/HASSAddons/pull/54).
+
 ## 1.4.0
 
 - Rolls the post-1.3.2 NEO Connect 2.0.1 (1526) APK-alignment work into one release.
