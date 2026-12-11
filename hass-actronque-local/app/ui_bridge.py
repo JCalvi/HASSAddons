@@ -62,10 +62,22 @@ class ActronQueLocalBridge(FullActronQueBridge):
             try:
                 zone_number = int(topic[len(prefix):-len("/mode/set")])
                 if zone_number < 1: raise ValueError("zone number must be >= 1")
-                if payload == "off": enabled = False
-                elif payload in ("auto", "cool", "heat", "fan_only", "on"): enabled = True
-                else: main.LOG.warning("Ignoring invalid zone HVAC mode: %r", payload); return
-                self._send_changes({f"UserAirconSettings.EnabledZones[{zone_number - 1}]": enabled}); return
+                zone_path = f"UserAirconSettings.EnabledZones[{zone_number - 1}]"
+                if payload == "off":
+                    changes = {zone_path: False}
+                elif payload == "on":
+                    changes = {zone_path: True}
+                elif payload in self.MODE_TO_QUE:
+                    changes = {
+                        "UserAirconSettings.isOn": True,
+                        "UserAirconSettings.Mode": self.MODE_TO_QUE[payload],
+                        zone_path: True,
+                    }
+                else:
+                    main.LOG.warning("Ignoring invalid zone HVAC mode: %r", payload)
+                    return
+                self._send_changes(changes)
+                return
             except Exception as exc:
                 main.LOG.error("Zone mode command failed for %s: %s", topic, exc); return
         super().on_mqtt_message(client, userdata, msg)

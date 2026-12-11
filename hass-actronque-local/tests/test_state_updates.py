@@ -1,6 +1,7 @@
 """Selective QUE state publishing tests without an MQTT broker."""
 import copy
 import unittest
+from types import SimpleNamespace
 
 from full_bridge import FullActronQueBridge
 from ui_bridge import ActronQueLocalBridge
@@ -163,6 +164,57 @@ class UiRuntimeTests(unittest.TestCase):
         self.messages.clear()
         self.bridge.handle_walllink_message({"Data_Change": changes})
         return dict(tup for tup in self.messages if tup[0] != "event/change")
+
+    def zone_command(self, mode):
+        self.messages.clear()
+        writes = []
+        self.bridge.walllink._send_json = writes.append
+        msg = SimpleNamespace(
+            topic=f"{self.bridge.topic_prefix}/zone/1/mode/set",
+            payload=mode.encode(),
+        )
+        self.bridge.on_mqtt_message(None, None, msg)
+        return writes, dict(self.messages)
+
+    def test_zone_active_modes_change_shared_system_mode(self):
+        for mode, raw in (("auto", "AUTO"), ("cool", "COOL"),
+                          ("heat", "HEAT"), ("fan_only", "FAN")):
+            for other_enabled in (True, False):
+                with self.subTest(mode=mode, other_enabled=other_enabled):
+                    self.bridge.state = sample_state()
+                    settings = self.bridge.state["UserAirconSettings"]
+                    settings["isOn"] = False
+                    settings["EnabledZones"] = [False, other_enabled]
+                    writes, topics = self.zone_command(mode)
+                    self.assertEqual(len(writes), 1)
+                    self.assertEqual(writes[0]["Data_Change"], {
+                        "UserAirconSettings.isOn": True,
+                        "UserAirconSettings.Mode": raw,
+                        "UserAirconSettings.EnabledZones[0]": True,
+                    })
+                    self.assertEqual(settings["EnabledZones"], [True, other_enabled])
+                    self.assertEqual(topics["climate/mode/state"], mode)
+                    self.assertEqual(topics["zone/1/mode/state"], mode)
+                    self.assertEqual(topics["zone/2/mode/state"],
+                                     mode if other_enabled else "off")
+
+    def test_zone_off_and_legacy_on_only_change_zone_enable(self):
+        for mode, enabled in (("off", False), ("on", True)):
+            with self.subTest(mode=mode):
+                writes, _ = self.zone_command(mode)
+                self.assertEqual(len(writes), 1)
+                self.assertEqual(writes[0]["Data_Change"], {
+                    "UserAirconSettings.EnabledZones[0]": enabled,
+                })
+                settings = self.bridge.state["UserAirconSettings"]
+                self.assertTrue(settings["isOn"])
+                self.assertEqual(settings["Mode"], "COOL")
+                self.assertTrue(settings["EnabledZones"][1])
+
+    def test_zone_invalid_mode_is_ignored(self):
+        writes, topics = self.zone_command("invalid")
+        self.assertEqual(writes, [])
+        self.assertEqual(topics, {})
 
     def test_full_snapshot_survives_and_reports_live_action(self):
         state = sample_state()

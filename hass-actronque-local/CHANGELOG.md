@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.1
+
+- Fix room climate mode selection reverting to the previous system mode (including Fan Only reverting to Cool).
+- Selecting Auto, Cool, Heat or Fan Only on a zone now enables that zone, powers on the system and sets the shared HVAC mode in one WallLink command. Other zones retain their enable state; Off still disables only the selected zone.
+- Preserve legacy `on` zone commands as enable-only and add regression coverage for zone commands and shared mode publication.
+
 ## 2026.10.6
 
 - Reduce Actron QUE humidity MQTT state updates and Home Assistant recorder growth by publishing whole-percent relative humidity only after at least a 1% RH change from the last published value.

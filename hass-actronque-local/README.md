@@ -31,6 +31,10 @@ Examples:
 
 The serial is read from each actual QUE master, so multiple QUE systems remain distinct.
 
+## Zone operating modes
+
+Selecting Auto, Cool, Heat or Fan Only on a room climate entity enables that room, turns the QUE system on and selects the requested system-wide HVAC mode. All other enabled rooms share that mode; their enabled/disabled status is unchanged. Selecting Off disables only that room and does not turn off the main system. Use the main climate entity to turn the entire system off.
+
 ## Multiple QUE systems
 
 `master_ip` accepts one QUE endpoint or a comma-separated list. The normal WallLink port is `19296`; it may be omitted.

@@ -32,6 +32,10 @@ The add-on obtains MQTT credentials from Supervisor automatically.
 
 There is no separate `master_port` option. Existing host-only values such as `192.168.1.218` remain valid and use WallLink port `19296` automatically.
 
+## Zone operating modes
+
+Selecting Auto, Cool, Heat or Fan Only on a room climate entity enables that room, turns the QUE system on and selects the requested system-wide HVAC mode. All other enabled rooms share that mode; their enabled/disabled status is unchanged. Selecting Off disables only that room and does not turn off the main system. Use the main climate entity to turn the entire system off.
+
 ## Multiple QUE systems
 
 For example:
